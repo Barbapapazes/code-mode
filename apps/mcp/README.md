@@ -1,20 +1,23 @@
-# Part 3: Search an OpenAPI specification
+# Part 4: Execute the selected API call
 
-This checkpoint introduces the MarketHub API. The `search` tool accepts generated JavaScript, keeps the pre-resolved OpenAPI document inside the server, and returns only the endpoint metadata needed for the next decision.
+This checkpoint adds the second OpenAPI Code Mode tool. `search({ code })` discovers an operation, then `execute({ code })` receives a host-owned `api.request()` capability and returns only the projection selected by generated code.
 
-The local API fixture is available at `http://127.0.0.1:3000`; the search-only MCP endpoint is `http://127.0.0.1:8787/mcp`.
+Local URLs:
+
+- MarketHub API: `http://127.0.0.1:3000`
+- MCP endpoint: `http://127.0.0.1:8787/mcp`
 
 ## Run it
 
-From the repository root:
+From the repository root, start `pnpm server` and `pnpm mcp` in separate terminals. A Streamable HTTP MCP client can connect through `.vscode/mcp.json`. Run `pnpm evaluate` for the automated search-then-request evaluation.
 
-- `pnpm install`
-- `pnpm server` to start the fixture when experimenting with API-shaped examples
-- `pnpm mcp` to start the search-only MCP server
-- `pnpm evaluate` to search the `Inventory` tag
+The evaluation verifies that:
 
-The evaluator verifies that `$ref` values are resolved, path-level parameters are merged into operations, the inventory collection operation is discoverable, and the serialized result does not contain the full document.
+- search selects the `/products` collection operation;
+- the host helper performs a filtered request and the generated code returns only `id`, `name`, and variant `sku`/`price`;
+- invalid request options produce a readable error;
+- an oversized projection is bounded with a truncation marker.
 
-Part 2 used one generic `code` tool with a typed `Drive` facade. OpenAPI Code Mode deliberately uses separate `search` and `execute` tools because discovery and authenticated or state-changing requests have different capability surfaces. Part 4 adds `execute`; this branch is intentionally search-only.
+`api.request()` supports reads and writes, but this checkpoint demonstrates a read. The helper validates request shape and owns the base URL; it does not yet implement an OpenAPI allowlist, authentication policy, or a complete mutation-confirmation policy. The fixture has no credentials, so credential injection is a future Part 5 capability, not an existing protection.
 
-The complete OpenAPI document and resolver stay in `openapi/marketplace.json` and `apps/mcp/src/tools/search.ts`. The fixture is small enough to inspect, but it is not presented as a massive specification or a token benchmark. The local evaluator remains a trusted development shortcut, not a sandbox.
+The local evaluator is still trusted `new Function` code. Part 5 replaces only that executor seam with isolated Dynamic Workers while keeping the model-facing `search({ code })` and `execute({ code })` contracts.

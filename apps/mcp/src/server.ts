@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server'
+import { registerExecuteTool } from './tools/execute.js'
 import { registerSearchTool } from './tools/search.js'
 
 export function createServer(): McpServer {
@@ -8,5 +9,6 @@ export function createServer(): McpServer {
   })
 
   registerSearchTool(server)
+  registerExecuteTool(server)
   return server
 }
