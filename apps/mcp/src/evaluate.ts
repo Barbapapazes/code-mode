@@ -1,27 +1,29 @@
 import { strict as assert } from 'node:assert'
 import { rm } from 'node:fs/promises'
-import { readDriveFile, writeDriveFile } from './tools/direct.js'
+import { readFile } from 'node:fs/promises'
+import { evaluateCode } from './tools/code.js'
 
-const byteLength = (value: string): number => new TextEncoder().encode(value).byteLength
-
-const article = await readDriveFile('article.md')
-const headings = article
-  .split('\n')
-  .filter((line) => /^#{1,6}\s/.test(line))
-  .map((line) => line.replace(/^#+\s*/, ''))
-
-await writeDriveFile('titles.generated.md', headings.join('\n'))
+const article = await readFile(new URL('../fixtures/article.md', import.meta.url), 'utf8')
+const generatedCode = `async () => {
+  const content = await drive.readFile('article.md')
+  const headings = content
+    .split('\\n')
+    .filter((line) => /^#{1,6}\\s/.test(line))
+    .map((line) => line.replace(/^#+\\s*/, ''))
+  await drive.writeFile('titles.md', headings.join('\\n'))
+  return { headingCount: headings.length }
+}`
 
 try {
-  assert.equal(await readDriveFile('titles.generated.md'), headings.join('\n'))
+  const result = await evaluateCode(generatedCode)
+  assert.deepEqual(result, { headingCount: 3 })
 
-  const directResult = JSON.stringify({ content: article })
-  const codeModeResult = JSON.stringify({ success: true, headingCount: headings.length })
-  const directBytes = byteLength(directResult)
-  const codeModeBytes = byteLength(codeModeResult)
+  const titles = await readFile(new URL('../fixtures/titles.md', import.meta.url), 'utf8')
+  assert.equal(titles, 'A Small Article\nWhy the baseline matters\nThe useful result')
 
-  assert.ok(directBytes > codeModeBytes)
-  console.log({ directBytes, codeModeBytes, headingCount: headings.length })
+  const responseText = JSON.stringify(result)
+  assert.ok(!responseText.includes(article))
+  console.log({ responseText, sourceBytes: new TextEncoder().encode(article).byteLength })
 } finally {
-  await rm(new URL('../fixtures/titles.generated.md', import.meta.url), { force: true })
+  await rm(new URL('../fixtures/titles.md', import.meta.url), { force: true })
 }

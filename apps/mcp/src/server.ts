@@ -1,12 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/server'
-import { registerDirectTools } from './tools/direct.js'
+import { registerCodeTool } from './tools/code.js'
 
 export function createServer(): McpServer {
   const server = new McpServer({
-    name: 'drive-direct-tools',
+    name: 'drive-code-mode',
     version: '0.1.0'
   })
 
-  registerDirectTools(server)
+  registerCodeTool(server)
   return server
 }
