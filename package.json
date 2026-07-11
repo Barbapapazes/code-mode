@@ -1,0 +1,9 @@
+{
+  "name": "code-mode-series",
+  "private": true,
+  "scripts": {
+    "mcp": "pnpm --filter @code-mode/mcp start",
+    "server": "pnpm --filter @code-mode/server start"
+  },
+  "packageManager": "pnpm@11.11.0"
+}
