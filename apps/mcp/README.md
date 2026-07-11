@@ -1,31 +1,20 @@
-# Part 1: Direct MCP tools
+# Part 3: Search an OpenAPI specification
 
-This checkpoint is the deliberately ordinary baseline for the series. A tiny local `Drive` capability exposes two direct MCP tools:
+This checkpoint introduces the MarketHub API. The `search` tool accepts generated JavaScript, keeps the pre-resolved OpenAPI document inside the server, and returns only the endpoint metadata needed for the next decision.
 
-- `readFile({ path })` returns the complete Markdown file content.
-- `writeFile({ path, content })` receives the generated titles and writes them back.
-
-The server listens at `http://127.0.0.1:8787/mcp`.
+The local API fixture is available at `http://127.0.0.1:3000`; the search-only MCP endpoint is `http://127.0.0.1:8787/mcp`.
 
 ## Run it
 
 From the repository root:
 
 - `pnpm install`
-- `pnpm mcp`
-- `pnpm evaluate`
+- `pnpm server` to start the fixture when experimenting with API-shaped examples
+- `pnpm mcp` to start the search-only MCP server
+- `pnpm evaluate` to search the `Inventory` tag
 
-The evaluation runs the direct workflow and prints the serialized byte size of the full file result beside the compact result shape that a later Code Mode checkpoint will return. The comparison is a context-flow baseline, not a model-quality benchmark.
+The evaluator verifies that `$ref` values are resolved, path-level parameters are merged into operations, the inventory collection operation is discoverable, and the serialized result does not contain the full document.
 
-The fixture is `apps/mcp/fixtures/article.md`. The full MCP bootstrap remains in the checkpoint so the article can focus on the two tool contracts.
+Part 2 used one generic `code` tool with a typed `Drive` facade. OpenAPI Code Mode deliberately uses separate `search` and `execute` tools because discovery and authenticated or state-changing requests have different capability surfaces. Part 4 adds `execute`; this branch is intentionally search-only.
 
-## Context flow
-
-```text
-model → readFile("article.md")
-server → complete article content
-model → writeFile("titles.md", extracted titles)
-server → success
-```
-
-This checkpoint intentionally sends the source content to the caller. It makes no privacy claim and uses no sandbox. The question for Part 2 is whether the model needs to see the content at all when it can describe the transformation as code.
+The complete OpenAPI document and resolver stay in `openapi/marketplace.json` and `apps/mcp/src/tools/search.ts`. The fixture is small enough to inspect, but it is not presented as a massive specification or a token benchmark. The local evaluator remains a trusted development shortcut, not a sandbox.

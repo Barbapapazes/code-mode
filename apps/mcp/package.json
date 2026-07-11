@@ -2,7 +2,7 @@
   "name": "@code-mode/mcp",
   "private": true,
   "type": "module",
-  "description": "Streamable HTTP Code Mode MCP server for the generic Drive checkpoint.",
+  "description": "Streamable HTTP Code Mode MCP server for the MarketHub OpenAPI fixture.",
   "scripts": {
     "evaluate": "tsx src/evaluate.ts",
     "start": "tsx src/index.ts",

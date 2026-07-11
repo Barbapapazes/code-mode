@@ -4,6 +4,7 @@
   "scripts": {
     "evaluate": "pnpm --filter @code-mode/mcp evaluate",
     "mcp": "pnpm --filter @code-mode/mcp start",
+    "server": "pnpm --filter @code-mode/server start",
     "typecheck": "pnpm --filter @code-mode/mcp typecheck"
   },
   "packageManager": "pnpm@11.11.0"

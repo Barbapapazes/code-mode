@@ -1,12 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/server'
-import { registerCodeTool } from './tools/code.js'
+import { registerSearchTool } from './tools/search.js'
 
 export function createServer(): McpServer {
   const server = new McpServer({
-    name: 'drive-code-mode',
+    name: 'markethub-search',
     version: '0.1.0'
   })
 
-  registerCodeTool(server)
+  registerSearchTool(server)
   return server
 }

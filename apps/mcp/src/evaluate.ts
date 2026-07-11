@@ -1,29 +1,44 @@
 import { strict as assert } from 'node:assert'
-import { rm } from 'node:fs/promises'
 import { readFile } from 'node:fs/promises'
-import { evaluateCode } from './tools/code.js'
+import { evaluateSearchCode, formatSearchResult, searchSpec } from './tools/search.js'
 
-const article = await readFile(new URL('../fixtures/article.md', import.meta.url), 'utf8')
-const generatedCode = `async () => {
-  const content = await drive.readFile('article.md')
-  const headings = content
-    .split('\\n')
-    .filter((line) => /^#{1,6}\\s/.test(line))
-    .map((line) => line.replace(/^#+\\s*/, ''))
-  await drive.writeFile('titles.md', headings.join('\\n'))
-  return { headingCount: headings.length }
-}`
+const sourceDocument = await readFile(new URL('../../../openapi/marketplace.json', import.meta.url), 'utf8')
+const result = await evaluateSearchCode(`async () => {
+  const results = []
+  for (const [path, methods] of Object.entries(spec.paths)) {
+    for (const [method, operation] of Object.entries(methods)) {
+      if (operation?.tags?.includes('Inventory')) {
+        results.push({
+          method: method.toUpperCase(),
+          path,
+          operationId: operation.operationId,
+          summary: operation.summary,
+          parameters: operation.parameters?.map(({ name, in: location, required }) => ({
+            name,
+            in: location,
+            required
+          }))
+        })
+      }
+    }
+  }
+  return results
+}`)
 
-try {
-  const result = await evaluateCode(generatedCode)
-  assert.deepEqual(result, { headingCount: 3 })
+assert.ok(Array.isArray(result))
+const inventoryCollection = result.find(
+  (operation): operation is { method: string; path: string; operationId: string; parameters: Array<{ name?: string }> } =>
+    typeof operation === 'object' && operation !== null && 'operationId' in operation && operation.operationId === 'listInventoryRecords'
+)
+assert.ok(inventoryCollection)
+assert.equal(inventoryCollection.method, 'GET')
+assert.equal(inventoryCollection.path, '/inventoryRecords')
+assert.ok(inventoryCollection.parameters.some(({ name }) => name === 'sellerId'))
+assert.ok(inventoryCollection.parameters.some(({ name }) => name === 'onHandQuantity:lte'))
 
-  const titles = await readFile(new URL('../fixtures/titles.md', import.meta.url), 'utf8')
-  assert.equal(titles, 'A Small Article\nWhy the baseline matters\nThe useful result')
-
-  const responseText = JSON.stringify(result)
-  assert.ok(!responseText.includes(article))
-  console.log({ responseText, sourceBytes: new TextEncoder().encode(article).byteLength })
-} finally {
-  await rm(new URL('../fixtures/titles.md', import.meta.url), { force: true })
-}
+const serializedResult = formatSearchResult(result)
+assert.ok(!serializedResult.includes('MarketHub Operator API'))
+assert.ok(!serializedResult.includes('"components"'))
+assert.ok(serializedResult.length < sourceDocument.length)
+assert.ok(Object.keys(searchSpec.paths).length > 0)
+console.log({ inventoryOperations: result.length, resultBytes: new TextEncoder().encode(serializedResult).byteLength, sourceBytes: new TextEncoder().encode(sourceDocument).byteLength })
