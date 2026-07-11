@@ -4,7 +4,9 @@
   "type": "module",
   "description": "Streamable HTTP Code Mode MCP server for the MarketHub OpenAPI fixture.",
   "scripts": {
-    "start": "tsx src/index.ts"
+    "evaluate": "tsx src/evaluate.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.0",
