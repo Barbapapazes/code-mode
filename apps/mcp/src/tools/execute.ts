@@ -1,170 +1,30 @@
 import type { McpServer } from '@modelcontextprotocol/server'
+import { env, exports, WorkerEntrypoint } from 'cloudflare:workers'
 import * as z from 'zod/v4'
 
-export const API_BASE_URL = 'http://127.0.0.1:3000'
 export const MAX_CODE_LENGTH = 20_000
 export const MAX_RESULT_LENGTH = 12_000
 
-const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
-
-type HttpMethod = (typeof HTTP_METHODS)[number]
-type QueryValue = string | number | boolean | undefined
-type JsonObject = Record<string, unknown>
-
-export interface ApiRequestOptions {
-  method: HttpMethod
-  path: string
-  query?: Record<string, QueryValue>
-  body?: unknown
-  contentType?: string
-  rawBody?: boolean
-}
-
-interface ApiError {
-  code: string | number
-  message: string
-}
-
-export interface ApiResponse<T = unknown> {
-  success: boolean
-  status: number
-  result: T
-  errors: ApiError[]
-  messages: ApiError[]
-}
-
-function isObject(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+interface CodeExecutorEntrypoint {
+  evaluate(): Promise<{ result: unknown; err?: string }>
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function isHttpMethod(value: unknown): value is HttpMethod {
-  return typeof value === 'string' && HTTP_METHODS.includes(value as HttpMethod)
-}
+export class GlobalOutbound extends WorkerEntrypoint<Env> {
+  async fetch(request: Request): Promise<Response> {
+    const allowedOrigin = new URL(this.env.MARKETHUB_API_BASE).origin
+    const requestedOrigin = new URL(request.url).origin
 
-export function validateRequestOptions(value: unknown): asserts value is ApiRequestOptions {
-  if (!isObject(value)) {
-    throw new Error('api.request options must be an object')
-  }
-
-  if (!isHttpMethod(value.method)) {
-    throw new Error(`api.request method must be one of ${HTTP_METHODS.join(', ')}`)
-  }
-
-  if (
-    typeof value.path !== 'string' ||
-    value.path.length === 0 ||
-    !value.path.startsWith('/') ||
-    value.path.startsWith('//')
-  ) {
-    throw new Error('api.request path must be an absolute path beginning with /')
-  }
-
-  if (value.query !== undefined) {
-    if (!isObject(value.query)) {
-      throw new Error('api.request query must be an object')
+    if (requestedOrigin !== allowedOrigin) {
+      return new Response('Forbidden: outbound destination is not allowed', {
+        status: 403
+      })
     }
 
-    for (const [key, queryValue] of Object.entries(value.query)) {
-      if (
-        queryValue !== undefined &&
-        typeof queryValue !== 'string' &&
-        typeof queryValue !== 'number' &&
-        typeof queryValue !== 'boolean'
-      ) {
-        throw new Error(`api.request query value for ${key} must be a string, number, boolean, or undefined`)
-      }
-    }
-  }
-
-  if (value.contentType !== undefined && typeof value.contentType !== 'string') {
-    throw new Error('api.request contentType must be a string')
-  }
-
-  if (value.rawBody !== undefined && typeof value.rawBody !== 'boolean') {
-    throw new Error('api.request rawBody must be a boolean')
-  }
-}
-
-function formatResponseBody(body: unknown): string {
-  if (typeof body === 'string') return body
-  if (body === undefined) return ''
-
-  try {
-    return JSON.stringify(body) ?? String(body)
-  } catch {
-    return String(body)
-  }
-}
-
-async function parseResponse(response: Response): Promise<unknown> {
-  const text = await response.text()
-  if (text.length === 0) return undefined
-
-  const contentType = response.headers.get('content-type') ?? ''
-  if (!contentType.includes('json')) return text
-
-  try {
-    return JSON.parse(text)
-  } catch (error) {
-    throw new Error(`MarketHub API returned invalid JSON: ${errorMessage(error)}`)
-  }
-}
-
-export async function requestApi<T>(options: ApiRequestOptions): Promise<ApiResponse<T>> {
-  validateRequestOptions(options)
-
-  const url = new URL(options.path, API_BASE_URL)
-  for (const [key, value] of Object.entries(options.query ?? {})) {
-    if (value !== undefined) url.searchParams.set(key, String(value))
-  }
-
-  const headers = new Headers()
-  if (options.contentType) {
-    headers.set('Content-Type', options.contentType)
-  } else if (options.body !== undefined && !options.rawBody) {
-    headers.set('Content-Type', 'application/json')
-  }
-
-  let requestBody: BodyInit | undefined
-  if (options.body !== undefined) {
-    if (options.rawBody) {
-      if (
-        typeof options.body !== 'string' &&
-        !(options.body instanceof ArrayBuffer) &&
-        !ArrayBuffer.isView(options.body)
-      ) {
-        throw new Error('api.request rawBody must be a string, ArrayBuffer, or typed array')
-      }
-      requestBody = options.body as BodyInit
-    } else {
-      requestBody = JSON.stringify(options.body)
-    }
-  }
-
-  const response = await fetch(url, {
-    method: options.method,
-    headers,
-    body: requestBody
-  })
-  const result = await parseResponse(response)
-
-  if (!response.ok) {
-    const details = formatResponseBody(result)
-    throw new Error(
-      `MarketHub API error: ${response.status}${details ? ` ${details}` : ''}`
-    )
-  }
-
-  return {
-    success: true,
-    status: response.status,
-    result: result as T,
-    errors: [],
-    messages: []
+    return fetch(request)
   }
 }
 
@@ -215,27 +75,124 @@ async () => {
 Writes are supported by the same helper. Confirm the request body with 'search' before creating or updating records.`
 }
 
-export function evaluateExecuteCode(code: string): Promise<unknown> {
-  const trimmedCode = code.trim()
-  if (!trimmedCode.startsWith('async') || !trimmedCode.includes('=>')) {
-    throw new Error('Execute code must be an async arrow function, for example: async () => []')
-  }
+async function runExecute(code: string): Promise<unknown> {
+  const apiBase = env.MARKETHUB_API_BASE
+  const worker = env.LOADER.get(`markethub-execute-${crypto.randomUUID()}`, () => ({
+    compatibilityDate: '2026-07-11',
+    globalOutbound: exports.GlobalOutbound({}),
+    mainModule: 'worker.js',
+    modules: {
+      'worker.js': `
+import { WorkerEntrypoint } from "cloudflare:workers";
 
-  let executeFunction: unknown
+const apiBase = ${JSON.stringify(apiBase)};
+const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+function validateRequestOptions(options) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("api.request options must be an object");
+  }
+  if (!HTTP_METHODS.includes(options.method)) {
+    throw new Error("api.request method must be one of " + HTTP_METHODS.join(", "));
+  }
+  if (typeof options.path !== "string" || !options.path.startsWith("/") || options.path.startsWith("//")) {
+    throw new Error("api.request path must be an absolute path beginning with /");
+  }
+  if (options.query !== undefined && (!options.query || typeof options.query !== "object" || Array.isArray(options.query))) {
+    throw new Error("api.request query must be an object");
+  }
+  for (const [key, value] of Object.entries(options.query || {})) {
+    if (value !== undefined && !["string", "number", "boolean"].includes(typeof value)) {
+      throw new Error("api.request query value for " + key + " must be a string, number, boolean, or undefined");
+    }
+  }
+  if (options.contentType !== undefined && typeof options.contentType !== "string") {
+    throw new Error("api.request contentType must be a string");
+  }
+  if (options.rawBody !== undefined && typeof options.rawBody !== "boolean") {
+    throw new Error("api.request rawBody must be a boolean");
+  }
+}
+
+async function parseResponse(response) {
+  const text = await response.text();
+  if (!text) return undefined;
+  if (!(response.headers.get("content-type") || "").includes("json")) return text;
   try {
-    executeFunction = new Function(
-      'api',
-      `"use strict"; return (${trimmedCode});`
-    )({ request: requestApi })
+    return JSON.parse(text);
   } catch (error) {
-    throw new Error(`Could not compile execute code: ${errorMessage(error)}`)
+    throw new Error("MarketHub API returned invalid JSON: " + (error instanceof Error ? error.message : String(error)));
+  }
+}
+
+async function requestApi(options) {
+  validateRequestOptions(options);
+
+  const url = new URL(options.path, apiBase);
+  for (const [key, value] of Object.entries(options.query || {})) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
   }
 
-  if (typeof executeFunction !== 'function') {
-    throw new Error('Execute code must evaluate to a function')
+  const headers = new Headers();
+  if (options.contentType) {
+    headers.set("Content-Type", options.contentType);
+  } else if (options.body !== undefined && !options.rawBody) {
+    headers.set("Content-Type", "application/json");
   }
 
-  return Promise.resolve((executeFunction as () => unknown)())
+  let body;
+  if (options.body !== undefined) {
+    if (options.rawBody) {
+      if (typeof options.body !== "string" && !(options.body instanceof ArrayBuffer) && !ArrayBuffer.isView(options.body)) {
+        throw new Error("api.request rawBody must be a string, ArrayBuffer, or typed array");
+      }
+      body = options.body;
+    } else {
+      body = JSON.stringify(options.body);
+    }
+  }
+
+  const response = await fetch(url, { method: options.method, headers, body });
+  const result = await parseResponse(response);
+
+  if (!response.ok) {
+    const details = typeof result === "string" ? result : result === undefined ? "" : JSON.stringify(result);
+    throw new Error("MarketHub API error: " + response.status + (details ? " " + details : ""));
+  }
+
+  return {
+    success: true,
+    status: response.status,
+    result,
+    errors: [],
+    messages: []
+  };
+}
+
+export default class ExecuteExecutor extends WorkerEntrypoint {
+  async evaluate() {
+    const api = { request: requestApi };
+
+    try {
+      const result = await (${code})();
+      return { result, err: undefined };
+    } catch (error) {
+      return {
+        result: undefined,
+        err: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+}
+      `
+    }
+  }))
+
+  const entrypoint = worker.getEntrypoint() as unknown as CodeExecutorEntrypoint
+  const response = await entrypoint.evaluate()
+
+  if (response.err) throw new Error(response.err)
+  return response.result
 }
 
 export function formatExecuteResult(result: unknown): string {
@@ -258,14 +215,6 @@ export function formatExecuteResult(result: unknown): string {
   return `${text.slice(0, MAX_RESULT_LENGTH - marker.length - 1)}\n${marker}`
 }
 
-/**
- * Register the local Code Mode execute tool.
- *
- * The request helper owns the API base URL and request construction so a
- * future isolated executor can replace only evaluateExecuteCode without
- * changing the MCP tool contract. The current evaluator is trusted-only and
- * is not a production security boundary.
- */
 export function registerExecuteTool(server: McpServer): void {
   server.registerTool(
     'execute',
@@ -284,7 +233,7 @@ export function registerExecuteTool(server: McpServer): void {
     },
     async ({ code }) => {
       try {
-        const result = await evaluateExecuteCode(code)
+        const result = await runExecute(code)
         return { content: [{ type: 'text', text: formatExecuteResult(result) }] }
       } catch (error) {
         return {

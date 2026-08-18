@@ -5,19 +5,22 @@
   "description": "Streamable HTTP Code Mode MCP server for the MarketHub OpenAPI fixture.",
   "scripts": {
     "evaluate": "tsx src/evaluate.ts",
-    "start": "tsx src/index.ts",
+    "start": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types --include-runtime false",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.0",
     "@modelcontextprotocol/hono": "2.0.0-beta.2",
     "@modelcontextprotocol/server": "2.0.0-beta.2",
     "hono": "^4.12.25",
     "zod": "^4.3.5"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20260811.1",
     "@types/node": "^25.0.6",
     "tsx": "^4.22.4",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "wrangler": "^4.110.0"
   }
 }

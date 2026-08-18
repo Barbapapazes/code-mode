@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server'
+import { env } from 'cloudflare:workers'
 import * as z from 'zod/v4'
 import marketplaceDocument from '../../../../openapi/marketplace.json' with { type: 'json' }
 
@@ -8,6 +9,10 @@ export const MAX_RESULT_LENGTH = 12_000
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
 type JsonObject = Record<string, unknown>
+
+interface SearchExecutorEntrypoint {
+  evaluate(): Promise<{ result: unknown; err?: string }>
+}
 
 interface OpenApiParameter extends JsonObject {
   name?: string
@@ -275,27 +280,39 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function evaluateSearchCode(code: string): Promise<unknown> {
-  const trimmedCode = code.trim()
-  if (!trimmedCode.startsWith('async') || !trimmedCode.includes('=>')) {
-    throw new Error('Search code must be an async arrow function, for example: async () => []')
-  }
+async function runSearch(code: string): Promise<unknown> {
+  const worker = env.LOADER.get(`markethub-search-${crypto.randomUUID()}`, () => ({
+    compatibilityDate: '2026-07-11',
+    globalOutbound: null,
+    mainModule: 'worker.js',
+    modules: {
+      'worker.js': `
+import { WorkerEntrypoint } from "cloudflare:workers";
 
-  let searchFunction: unknown
-  try {
-    searchFunction = new Function(
-      'spec',
-      `"use strict"; return (${trimmedCode});`
-    )(searchSpec)
-  } catch (error) {
-    throw new Error(`Could not compile search code: ${errorMessage(error)}`)
-  }
+const spec = ${JSON.stringify(searchSpec)};
 
-  if (typeof searchFunction !== 'function') {
-    throw new Error('Search code must evaluate to a function')
+export default class SearchExecutor extends WorkerEntrypoint {
+  async evaluate() {
+    try {
+      const result = await (${code})();
+      return { result, err: undefined };
+    } catch (error) {
+      return {
+        result: undefined,
+        err: error instanceof Error ? error.message : String(error)
+      };
+    }
   }
+}
+      `
+    }
+  }))
 
-  return Promise.resolve((searchFunction as () => unknown)())
+  const entrypoint = worker.getEntrypoint() as unknown as SearchExecutorEntrypoint
+  const response = await entrypoint.evaluate()
+
+  if (response.err) throw new Error(response.err)
+  return response.result
 }
 
 export function formatSearchResult(result: unknown): string {
@@ -318,14 +335,6 @@ export function formatSearchResult(result: unknown): string {
   return `${text.slice(0, MAX_RESULT_LENGTH - marker.length - 1)}\n${marker}`
 }
 
-/**
- * Register the local Code Mode search tool.
- *
- * This intentionally uses a trusted local evaluator for the learning series.
- * It is not a security boundary: generated code must not be accepted from
- * untrusted callers in this form. Cloudflare's production implementation
- * replaces this function with isolated Worker execution.
- */
 export function registerSearchTool(server: McpServer): void {
   server.registerTool(
     'search',
@@ -345,7 +354,7 @@ export function registerSearchTool(server: McpServer): void {
     },
     async ({ code }) => {
       try {
-        const result = await evaluateSearchCode(code)
+        const result = await runSearch(code)
         return { content: [{ type: 'text', text: formatSearchResult(result) }] }
       } catch (error) {
         return {

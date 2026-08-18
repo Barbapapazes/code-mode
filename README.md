@@ -14,4 +14,4 @@ This repository is an executable companion to the five-part Code Mode series. Ch
 
 Install once at the repository root with `pnpm install`. Each checkpoint documents its expected local URLs and runs its claim with `pnpm evaluate`. `pnpm typecheck` checks the TypeScript in the active checkpoint.
 
-The current local implementation has no credentials and is not a production security boundary until Part 5 is deployed with a configured Worker Loader and a reachable API.
+The current checkpoint runs generated code in local Cloudflare Dynamic Workers. It intentionally uses an unauthenticated fixture and minimal origin-only egress control; production authentication, authorization, and deployment are out of scope.
